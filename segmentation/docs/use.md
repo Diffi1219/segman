@@ -55,7 +55,7 @@ python tools/test.py --help
 
 ## 4. 数据与训练（segmentation 目录）
 
-数据根目录为 `C:\ZZworkspace\zyworkspace\project\datasets\dis\General`，直接写在配置的 `data_root` 中。每组下的 `image` 和 `label` 使用同名 `.tif`。影像为 RGB，单通道标签中 `0` 是背景，`1` 是光伏面板。
+Tiny 和 Base 配置的 `data_root` 均为 `E:\zyworkspace\project\datasets\dis\General`。每组下的 `image` 和 `label` 使用同名 `.tif`。影像为 RGB，单通道标签中 `0` 是背景，`1` 是光伏面板。
 
 | 用途 | 图像目录 | 标签目录 | 样本数 |
 | --- | --- | --- | ---: |
@@ -63,43 +63,43 @@ python tools/test.py --help
 | 验证 | val/image | val/label | 1,878 |
 | 最终测试 | test/image | test/label | 4,802 |
 
-默认输入 512 × 512，与 General 原始 TIFF 尺寸一致。单卡每批处理 8 张图，每轮训练 2,206 步，共训练 50 轮。每轮结束后验证一次并记录四联图。下面的命令使用 ImageNet-1K 权重初始化 SegMAN-T 编码器，再在 General 上训练。
+默认输入 512 × 512，与 General 原始 TIFF 尺寸一致。单卡每批处理 4 张图，每轮训练 4,412 步，共训练 50 轮。每轮结束后验证一次并记录四联图。下面的命令使用 ImageNet-1K 权重初始化 SegMAN-T 编码器，再在 General 上训练。
 
 ```powershell
 cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
 python tools/train.py local_configs/segman/tiny/segman_t_general.py --gpu-id 0 --seed 42
 ```
 
-预训练文件路径由配置中的 `model.backbone.pretrained` 指定，当前为 `C:\ZZworkspace\zyworkspace\project\weights\cv\SegMAN\SegMAN_Encoder_t.pth.tar`。训练入口直接读取该文件。[官方编码器权重](https://drive.google.com/drive/folders/1QYU7nhpe0ddH7bPxI7VH4drc__07uEHs?usp=sharing)
+预训练文件路径由配置中的 `model.backbone.pretrained` 指定，当前为 `E:\zyworkspace\project\weights\cv\SegMAN\SegMAN_Encoder_t.pth.tar`。训练入口直接读取该文件。[官方编码器权重](https://drive.google.com/drive/folders/1QYU7nhpe0ddH7bPxI7VH4drc__07uEHs?usp=sharing)
 
 在 [General 配置](../local_configs/segman/tiny/segman_t_general.py) 中调整训练参数。
 
 | 用途 | 配置项 | 当前值 |
 | --- | --- | --- |
 | 训练轮数 | `runner.max_epochs` | 50 |
-| 单卡训练 batch size | `data.samples_per_gpu` | 8 |
+| 单卡训练 batch size | `data.samples_per_gpu` | 4 |
 | 每张 GPU 的默认 DataLoader 进程数 | `data.workers_per_gpu` | 2 |
 | 各阶段 DataLoader 设置 | `data.train_dataloader`、`data.val_dataloader`、`data.test_dataloader` | 验证和测试 batch size 均为 1 |
 | 训练日志间隔 | `log_config.interval` | 每 50 次更新，轮末补记 |
 | 验证和四联图间隔 | `evaluation.interval` | 每 1 轮 |
 | 常规 checkpoint 间隔 | `checkpoint_config.interval` | 每 1 轮，保留最近 3 份 |
 
-每次验证计算 mIoU、mDice 和 mFscore，并按 mIoU 保存最佳权重。默认输出目录是 `work_dirs/segman_t_general_50epochs`。常规 checkpoint 按轮编号为 `epoch_1.pth`、`epoch_2.pth` 等，`latest.pth` 是最新保存的一份。继续训练时用 `--resume-from` 恢复同一实验的模型、优化器和进度。如需超过 50 轮，再调大 `runner.max_epochs`。
+每次验证计算 mIoU、mDice 和 mFscore，并按 mIoU 保存最佳权重。训练输出目录是 `work_dirs/segman_t_general_50epochs/train/`。常规 checkpoint 按轮编号为 `epoch_1.pth`、`epoch_2.pth` 等，`latest.pth` 是最新保存的一份。继续训练时用 `--resume-from` 恢复同一实验的模型、优化器和进度。如需超过 50 轮，再调大 `runner.max_epochs`。
 
 ```powershell
-python tools/train.py local_configs/segman/tiny/segman_t_general.py --seed 42 --resume-from work_dirs/segman_t_general_50epochs/latest.pth
+python tools/train.py local_configs/segman/tiny/segman_t_general.py --seed 42 --resume-from work_dirs/segman_t_general_50epochs/train/latest.pth
 ```
 
 ### 使用 SegMAN-B 训练 General
 
-[Base 配置](../local_configs/segman/base/segman_b_general.py) 使用 `C:\ZZworkspace\zyworkspace\project\weights\cv\SegMAN\SegMAN_Encoder_b.pth.tar` 初始化编码器。输入为 512 × 512，单张 GPU 每批直接处理 8 张图，每批更新一次参数。训练 50 轮，每 50 次更新记录训练日志，每轮验证一次并保存四张固定四联图。
+[Base 配置](../local_configs/segman/base/segman_b_general.py) 使用 `E:\zyworkspace\project\weights\cv\SegMAN\SegMAN_Encoder_b.pth.tar` 初始化编码器。输入为 512 × 512，单张 GPU 每批直接处理 4 张图，每批更新一次参数。训练 50 轮，每 50 次更新记录训练日志，每轮验证一次并保存四张固定四联图。
 
 ```powershell
 cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
 python tools/train.py local_configs/segman/base/segman_b_general.py --gpu-id 0 --seed 42
 ```
 
-Base 的默认输出目录是 `work_dirs/segman_b_general_50epochs/`，TensorBoard 读取其中的 `tf_logs/`。测试时使用同一份 Base 配置和该目录中的分割 checkpoint。
+Base 的训练输出目录是 `work_dirs/segman_b_general_50epochs/train/`，TensorBoard 读取其中的 `tf_logs/`。测试时使用同一份 Base 配置和 `train/` 下的分割 checkpoint，用 `--work-dir work_dirs/segman_b_general_50epochs/test` 保存测试指标。
 
 ## 5. TensorBoard 与固定四联图（segmentation 目录）
 
@@ -108,10 +108,10 @@ Base 的默认输出目录是 `work_dirs/segman_b_general_50epochs/`，TensorBoa
 ```powershell
 conda activate segman
 cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
-tensorboard --logdir work_dirs/segman_t_general_50epochs/tf_logs --host 127.0.0.1 --port 6006
+tensorboard --logdir work_dirs/segman_t_general_50epochs/train/tf_logs --host 127.0.0.1 --port 6006
 ```
 
-在 **Scalars** 查看训练 loss、学习率和验证指标，在 **Images** 查看 `val/preview/` 下的四个样本。每轮验证后生成四张 PNG，每张从左到右显示**原图、GT、预测、预测叠加原图**。第 1 轮的图片位于 `work_dirs/segman_t_general_50epochs/val_vis/epoch_0001/`。
+在 **Scalars** 查看训练 loss、学习率和验证指标，在 **Images** 查看 `val/preview/` 下的四个样本。每轮验证后生成四张 PNG，每张从左到右显示**原图、GT、预测、预测叠加原图**。第 1 轮的图片位于 `work_dirs/segman_t_general_50epochs/train/val_vis/epoch_0001/`。
 
 - `F47Mosaic_F47D001008_00000018.png`
 - `F48Mosaic_F48D001002_00000043.png`
@@ -125,21 +125,21 @@ tensorboard --logdir work_dirs/segman_t_general_50epochs/tf_logs --host 127.0.0.
 用最新权重在 test 拆分的 4,802 张图上评估 mIoU、mDice、mFscore 和分类别指标。指标 JSON 会写入 `work_dirs/segman_t_general_50epochs/test/`。
 
 ```powershell
-Set-Location "C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation"
-python tools/test.py local_configs/segman/tiny/segman_t_general.py --checkpoint work_dirs/segman_t_general_50epochs/latest.pth --eval mIoU mDice mFscore --work-dir work_dirs/segman_t_general_50epochs/test
+cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
+python tools/test.py local_configs/segman/tiny/segman_t_general.py --checkpoint work_dirs/segman_t_general_50epochs/train/latest.pth --eval mIoU mDice mFscore --work-dir work_dirs/segman_t_general_50epochs/test
 ```
 
-测试最佳权重时，用 `Get-ChildItem work_dirs/segman_t_general_50epochs -Filter "best_mIoU_epoch_*.pth"` 查看文件名，然后把命令中的 `work_dirs/segman_t_general_50epochs/latest.pth` 替换成对应路径。要额外保存测试预测叠加图，在命令末尾加 `--show-dir work_dirs/segman_t_general_50epochs/test/overlays`。
+测试最佳权重时，用 `Get-ChildItem work_dirs/segman_t_general_50epochs/train -Filter "best_mIoU_epoch_*.pth"` 查看文件名，然后把命令中的 checkpoint 路径替换成对应文件。要额外保存测试预测叠加图，在命令末尾加 `--show-dir work_dirs/segman_t_general_50epochs/test/overlays`。
 
 ## 7. 小样本跑通流程（segmentation 目录）
 
-下面用 16 张图训练 1 轮，共更新两次参数，随后用两张验证图计算指标并生成四张固定四联图，最后用两张测试图跑测试。
+下面用 16 张图训练 1 轮，共更新四次参数，随后用两张验证图计算指标并生成四张固定四联图，最后用两张测试图跑测试。
 
 ```powershell
-Set-Location "C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation"
+cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
 New-Item -ItemType Directory -Force work_dirs/segman_t_general_smoke | Out-Null
-Get-ChildItem "C:\ZZworkspace\zyworkspace\project\datasets\dis\General\train\image" -File -Filter "*.tif" | Sort-Object Name | Select-Object -First 16 -ExpandProperty BaseName | Set-Content -Encoding ascii work_dirs/segman_t_general_smoke/train.txt
-Get-ChildItem "C:\ZZworkspace\zyworkspace\project\datasets\dis\General\test\image" -File -Filter "*.tif" | Sort-Object Name | Select-Object -First 2 -ExpandProperty BaseName | Set-Content -Encoding ascii work_dirs/segman_t_general_smoke/test.txt
+Get-ChildItem "E:\zyworkspace\project\datasets\dis\General\train\image" -File -Filter "*.tif" | Sort-Object Name | Select-Object -First 16 -ExpandProperty BaseName | Set-Content -Encoding ascii work_dirs/segman_t_general_smoke/train.txt
+Get-ChildItem "E:\zyworkspace\project\datasets\dis\General\test\image" -File -Filter "*.tif" | Sort-Object Name | Select-Object -First 2 -ExpandProperty BaseName | Set-Content -Encoding ascii work_dirs/segman_t_general_smoke/test.txt
 
 python tools/train.py local_configs/segman/tiny/segman_t_general.py --work-dir work_dirs/segman_t_general_smoke --seed 42 --cfg-options runner.max_epochs=1 "data.train.split=C:/ZZworkspace/zyworkspace/project/codes/dis/SegMAN/segmentation/work_dirs/segman_t_general_smoke/train.txt" "data.val_dataloader.indices=[4,5]"
 python tools/test.py local_configs/segman/tiny/segman_t_general.py --checkpoint work_dirs/segman_t_general_smoke/latest.pth --eval mIoU mDice mFscore --work-dir work_dirs/segman_t_general_smoke/test --cfg-options "data.test.split=C:/ZZworkspace/zyworkspace/project/codes/dis/SegMAN/segmentation/work_dirs/segman_t_general_smoke/test.txt"

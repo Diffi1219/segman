@@ -4,9 +4,9 @@
 _base_ = './segman_t_ade.py'
 
 # General 数据集的绝对路径。各阶段的目录以此路径为根。
-data_root = 'C:/ZZworkspace/zyworkspace/project/datasets/dis/General'
+data_root = 'E:\\zyworkspace\\project\\datasets\\dis\\General'
 # 50 轮实验的日志和权重目录。
-work_dir = 'work_dirs/segman_t_general_50epochs'
+work_dir = 'work_dirs/segman_t_general_50epochs/train'
 
 # 类别索引与 TIFF 掩码像素值对应，0 为背景，1 为光伏面板。
 classes = ('background', 'solar_panel')
@@ -35,10 +35,10 @@ data = dict(
 model = dict(
     # 使用 SegMAN-T 在 ImageNet-1K 上预训练的编码器权重。
     backbone=dict(
-        pretrained='C:/ZZworkspace/zyworkspace/project/weights/cv/SegMAN/SegMAN_Encoder_t.pth.tar'),
+        pretrained='E:\\zyworkspace\\project\\weights\\cv\\SegMAN\\SegMAN_Encoder_t.pth.tar'),
     decode_head=dict(
         num_classes=len(classes),
-        # 全局池化分支的特征图为 1 × 1，使用 GroupNorm 支持单张训练。
+        # Tiny 解码头的 128 个通道按 32 组做 GroupNorm。
         norm_cfg=dict(_delete_=True, type='GN', num_groups=32,
                       requires_grad=True)))
 
@@ -73,7 +73,7 @@ train_pipeline = [
 ]
 
 data.update(
-    samples_per_gpu=8,  # 训练 batch size，单张 GPU 每步处理 8 张图。
+    samples_per_gpu=8,  # 训练 batch size，单张 GPU 每步处理 4 张图。
     train_dataloader=dict(
         drop_last=False),  # 保留最后一个不足 batch size 的批次。
     train=dict(
