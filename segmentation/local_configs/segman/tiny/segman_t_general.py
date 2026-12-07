@@ -5,6 +5,8 @@ _base_ = './segman_t_ade.py'
 
 # General 数据集的绝对路径。各阶段的目录以此路径为根。
 data_root = 'E:\\zyworkspace\\project\\datasets\\dis\\General'
+# 单卡训练和测试使用的 GPU。物理第二张卡编号为 1。
+gpu_ids = [1]
 # 50 轮实验的日志和权重目录。
 work_dir = 'work_dirs/segman_t_general_50epochs/train'
 

@@ -1,5 +1,6 @@
 # Copyright (c) OpenMMLab. All rights reserved.
 import argparse
+import numbers
 import os
 import os.path as osp
 import shutil
@@ -12,6 +13,7 @@ from mmcv.cnn.utils import revert_sync_batchnorm
 from mmcv.runner import (get_dist_info, init_dist, load_checkpoint,
                          wrap_fp16_model)
 from mmcv.utils import DictAction
+from torch.utils.tensorboard import SummaryWriter
 
 from mmseg import digit_version
 from mmseg.apis import multi_gpu_test, single_gpu_test
@@ -27,8 +29,9 @@ def parse_args():
     parser.add_argument('--checkpoint', help='checkpoint file', default=None, type=str)
     parser.add_argument(
         '--work-dir',
-        help=('if specified, the evaluation metric results will be dumped'
-              'into the directory as json'))
+        help=('if specified, the evaluation metric results will be dumped '
+              'into the directory as json and TensorBoard event files, and '
+              'binary predictions will be saved under vis/'))
     parser.add_argument(
         '--aug-test', action='store_true', help='Use Flip and Multi scale aug')
     parser.add_argument('--out', help='output result file in pickle format')
@@ -54,7 +57,7 @@ def parse_args():
     parser.add_argument(
         '--gpu-id',
         type=int,
-        default=0,
+        default=None,
         help='id of gpu to use '
         '(only applicable to non-distributed testing)')
     parser.add_argument(
@@ -150,10 +153,14 @@ def main():
 
     if args.gpu_id is not None:
         cfg.gpu_ids = [args.gpu_id]
+    else:
+        gpu_ids = cfg.get('gpu_ids', [0])
+        cfg.gpu_ids = [gpu_ids] if isinstance(gpu_ids, int) else list(gpu_ids)
+        if not cfg.gpu_ids:
+            raise ValueError('gpu_ids in the config must not be empty')
 
     # init distributed env first, since logger depends on the dist info.
     if args.launcher == 'none':
-        cfg.gpu_ids = [args.gpu_id]
         distributed = False
         if len(cfg.gpu_ids) > 1:
             warnings.warn(f'The gpu-ids is reset from {cfg.gpu_ids} to '
@@ -263,6 +270,13 @@ def main():
     else:
         tmpdir = None
 
+    if args.work_dir is not None:
+        output_dir = args.work_dir
+    else:
+        output_dir = osp.join(
+            './work_dirs', osp.splitext(osp.basename(args.config))[0])
+    pred_dir = osp.join(output_dir, 'vis')
+
     cfg.device = get_device()
     if not distributed:
         warnings.warn(
@@ -283,7 +297,8 @@ def main():
             args.opacity,
             pre_eval=args.eval is not None and not eval_on_format_results,
             format_only=args.format_only or eval_on_format_results,
-            format_args=eval_kwargs)
+            format_args=eval_kwargs,
+            pred_dir=pred_dir)
     else:
         model = build_ddp(
             model,
@@ -298,7 +313,8 @@ def main():
             False,
             pre_eval=args.eval is not None and not eval_on_format_results,
             format_only=args.format_only or eval_on_format_results,
-            format_args=eval_kwargs)
+            format_args=eval_kwargs,
+            pred_dir=pred_dir)
 
     rank, _ = get_dist_info()
     if rank == 0:
@@ -315,6 +331,13 @@ def main():
             metric = dataset.evaluate(results, **eval_kwargs)
             metric_dict = dict(config=args.config, metric=metric)
             mmcv.dump(metric_dict, json_file, indent=4)
+            tensorboard_writer = SummaryWriter(
+                log_dir=osp.join(osp.dirname(json_file), 'tf_logs'))
+            for metric_name, metric_value in metric.items():
+                if isinstance(metric_value, numbers.Real):
+                    tensorboard_writer.add_scalar(
+                        f'test/{metric_name}', metric_value, global_step=0)
+            tensorboard_writer.close()
             if tmpdir is not None and eval_on_format_results:
                 # remove tmp dir when cityscapes evaluation
                 shutil.rmtree(tmpdir)

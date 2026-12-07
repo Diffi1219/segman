@@ -48,7 +48,7 @@ def parse_args():
     group_gpus.add_argument(
         '--gpu-id',
         type=int,
-        default=0,
+        default=None,
         help='id of gpu to use '
         '(only applicable to non-distributed training)')
     
@@ -150,8 +150,13 @@ def main():
                       'Because we only support single GPU mode in '
                       'non-distributed training. Use the first GPU '
                       'in `gpu_ids` now.')
-    if args.gpus is None and args.gpu_ids is None:
+    if args.gpus is None and args.gpu_ids is None and args.gpu_id is not None:
         cfg.gpu_ids = [args.gpu_id]
+    if args.gpus is None and args.gpu_ids is None and args.gpu_id is None:
+        gpu_ids = cfg.get('gpu_ids', [0])
+        cfg.gpu_ids = [gpu_ids] if isinstance(gpu_ids, int) else list(gpu_ids)
+        if not cfg.gpu_ids:
+            raise ValueError('gpu_ids in the config must not be empty')
 
     cfg.auto_resume = args.auto_resume
 
@@ -165,6 +170,11 @@ def main():
     # init distributed env first, since logger depends on the dist info.
     if args.launcher == 'none':
         distributed = False
+        if len(cfg.gpu_ids) > 1:
+            warnings.warn(f'The gpu-ids is reset from {cfg.gpu_ids} to '
+                          f'{cfg.gpu_ids[0:1]} to avoid potential error in '
+                          'non-distributed training.')
+            cfg.gpu_ids = cfg.gpu_ids[0:1]
     else:
         distributed = True
         init_dist(args.launcher, **cfg.dist_params)

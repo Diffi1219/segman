@@ -63,11 +63,11 @@ Tiny 和 Base 配置的 `data_root` 均为 `E:\zyworkspace\project\datasets\dis\
 | 验证 | val/image | val/label | 1,878 |
 | 最终测试 | test/image | test/label | 4,802 |
 
-默认输入 512 × 512，与 General 原始 TIFF 尺寸一致。单卡每批处理 4 张图，每轮训练 4,412 步，共训练 50 轮。每轮结束后验证一次并记录四联图。下面的命令使用 ImageNet-1K 权重初始化 SegMAN-T 编码器，再在 General 上训练。
+默认输入 512 × 512，与 General 原始 TIFF 尺寸一致。单卡每批处理 4 张图，每轮训练 4,412 步，共训练 50 轮。每轮结束后验证一次，并将四联图写入 TensorBoard。下面的命令使用 ImageNet-1K 权重初始化 SegMAN-T 编码器，再在 General 上训练。
 
 ```powershell
 cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
-python tools/train.py local_configs/segman/tiny/segman_t_general.py --gpu-id 0 --seed 42
+python tools/train.py local_configs/segman/tiny/segman_t_general.py --seed 42
 ```
 
 预训练文件路径由配置中的 `model.backbone.pretrained` 指定，当前为 `E:\zyworkspace\project\weights\cv\SegMAN\SegMAN_Encoder_t.pth.tar`。训练入口直接读取该文件。[官方编码器权重](https://drive.google.com/drive/folders/1QYU7nhpe0ddH7bPxI7VH4drc__07uEHs?usp=sharing)
@@ -83,8 +83,11 @@ python tools/train.py local_configs/segman/tiny/segman_t_general.py --gpu-id 0 -
 | 训练日志间隔 | `log_config.interval` | 每 50 次更新，轮末补记 |
 | 验证和四联图间隔 | `evaluation.interval` | 每 1 轮 |
 | 常规 checkpoint 间隔 | `checkpoint_config.interval` | 每 1 轮，保留最近 3 份 |
+| 单卡 GPU 编号 | `gpu_ids` | `[1]`，即第二张物理显卡 |
 
 每次验证计算 mIoU、mDice 和 mFscore，并按 mIoU 保存最佳权重。训练输出目录是 `work_dirs/segman_t_general_50epochs/train/`。常规 checkpoint 按轮编号为 `epoch_1.pth`、`epoch_2.pth` 等，`latest.pth` 是最新保存的一份。继续训练时用 `--resume-from` 恢复同一实验的模型、优化器和进度。如需超过 50 轮，再调大 `runner.max_epochs`。
+
+GPU 编号在 General 配置的 `gpu_ids` 项中修改。Tiny 和 Base 的 General 配置当前均设为 `[1]`。命令行 `--gpu-id 0` 或 `--gpu-id 1` 可临时覆盖配置，且优先于配置文件。
 
 ```powershell
 python tools/train.py local_configs/segman/tiny/segman_t_general.py --seed 42 --resume-from work_dirs/segman_t_general_50epochs/train/latest.pth
@@ -96,7 +99,7 @@ python tools/train.py local_configs/segman/tiny/segman_t_general.py --seed 42 --
 
 ```powershell
 cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
-python tools/train.py local_configs/segman/base/segman_b_general.py --gpu-id 0 --seed 42
+python tools/train.py local_configs/segman/base/segman_b_general.py --seed 42
 ```
 
 Base 的训练输出目录是 `work_dirs/segman_b_general_50epochs/train/`，TensorBoard 读取其中的 `tf_logs/`。测试时使用同一份 Base 配置和 `train/` 下的分割 checkpoint，用 `--work-dir work_dirs/segman_b_general_50epochs/test` 保存测试指标。
@@ -111,25 +114,35 @@ cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
 tensorboard --logdir work_dirs/segman_t_general_50epochs/train/tf_logs --host 127.0.0.1 --port 6006
 ```
 
-在 **Scalars** 查看训练 loss、学习率和验证指标，在 **Images** 查看 `val/preview/` 下的四个样本。每轮验证后生成四张 PNG，每张从左到右显示**原图、GT、预测、预测叠加原图**。第 1 轮的图片位于 `work_dirs/segman_t_general_50epochs/train/val_vis/epoch_0001/`。
+在 **Scalars** 查看训练 loss、学习率和验证指标，在 **Images** 查看 `val/preview/` 下的四个样本。每轮验证后只把四张四联图写入 TensorBoard，不在训练目录中单独保存 PNG。每张图从左到右显示**原图、GT、预测、绿色预测叠加图**，最后一栏将预测前景直接以绿色标在原图上。
 
-- `F47Mosaic_F47D001008_00000018.png`
-- `F48Mosaic_F48D001002_00000043.png`
-- `F48Mosaic_F48D002001_00000057.png`
-- `F48Mosaic_F48D002003_00000091.png`
+- `F47Mosaic_F47D001008_00000018`
+- `F48Mosaic_F48D001002_00000043`
+- `F48Mosaic_F48D002001_00000057`
+- `F48Mosaic_F48D002003_00000091`
 
 默认每轮都在完整验证集的 1,878 张图上计算指标。用 `data.val_dataloader.indices` 指定验证子集时，四张预览图仍从完整验证集读取。
 
 ## 6. 测试（segmentation 目录）
 
-用最新权重在 test 拆分的 4,802 张图上评估 mIoU、mDice、mFscore 和分类别指标。指标 JSON 会写入 `work_dirs/segman_t_general_50epochs/test/`。
+用最新权重在 test 拆分的 4,802 张图上评估 mIoU、mDice、mFscore 和分类别指标。指标 JSON、TensorBoard 事件文件和预测 TIFF 会分别写入 `work_dirs/segman_t_general_50epochs/test/`、`work_dirs/segman_t_general_50epochs/test/tf_logs/` 与 `work_dirs/segman_t_general_50epochs/test/vis/`。
+
+测试默认使用配置中的 `gpu_ids = [1]`。如需临时改用第一张卡，在命令末尾增加 `--gpu-id 0`。
 
 ```powershell
 cd C:\ZZworkspace\zyworkspace\project\codes\dis\SegMAN\segmentation
-python tools/test.py local_configs/segman/tiny/segman_t_general.py --checkpoint work_dirs/segman_t_general_50epochs/train/latest.pth --eval mIoU mDice mFscore --work-dir work_dirs/segman_t_general_50epochs/test
+python tools/test.py local_configs/segman/tiny/segman_t_general.py --checkpoint work_dirs/segman_t_general_50epochs/train/best_mIoU_epoch_1.pth --eval mIoU mDice mFscore --work-dir work_dirs/segman_t_general_50epochs/test
+```
+
+测试完成后，可单独启动 TensorBoard 查看 `test/` 下的指标。
+
+```powershell
+tensorboard --logdir work_dirs/segman_t_general_50epochs/test/tf_logs --host 127.0.0.1 --port 6007
 ```
 
 测试最佳权重时，用 `Get-ChildItem work_dirs/segman_t_general_50epochs/train -Filter "best_mIoU_epoch_*.pth"` 查看文件名，然后把命令中的 checkpoint 路径替换成对应文件。要额外保存测试预测叠加图，在命令末尾加 `--show-dir work_dirs/segman_t_general_50epochs/test/overlays`。
+
+`test/vis/` 中每张 TIFF 使用单通道 8 位格式，背景像素值为 `0`，预测前景像素值为 `255`，可直接在普通 TIFF 查看器中显示。
 
 ## 7. 小样本跑通流程（segmentation 目录）
 
@@ -145,4 +158,4 @@ python tools/train.py local_configs/segman/tiny/segman_t_general.py --work-dir w
 python tools/test.py local_configs/segman/tiny/segman_t_general.py --checkpoint work_dirs/segman_t_general_smoke/latest.pth --eval mIoU mDice mFscore --work-dir work_dirs/segman_t_general_smoke/test --cfg-options "data.test.split=C:/ZZworkspace/zyworkspace/project/codes/dis/SegMAN/segmentation/work_dirs/segman_t_general_smoke/test.txt"
 ```
 
-训练输出在 `work_dirs/segman_t_general_smoke`。四张 PNG 位于 `val_vis/epoch_0001/`，TensorBoard 事件写到 `tf_logs/`，测试指标 JSON 写到 `test/`。
+训练输出在 `work_dirs/segman_t_general_smoke`。四联图只写入 `tf_logs/` 对应的 TensorBoard 图片页，不另存训练 PNG。测试指标 JSON、TensorBoard 事件和 `0/255` 二值预测 TIFF 分别写到 `test/`、`test/tf_logs/` 与 `test/vis/`。

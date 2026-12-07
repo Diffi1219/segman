@@ -2,6 +2,7 @@
 import os.path as osp
 import tempfile
 import warnings
+from pathlib import Path
 
 import mmcv
 import numpy as np
@@ -9,6 +10,7 @@ import torch
 from mmcv.engine import collect_results_cpu, collect_results_gpu
 from mmcv.image import tensor2imgs
 from mmcv.runner import get_dist_info
+from PIL import Image
 
 
 def np2tmp(array, temp_file_name=None, tmpdir=None):
@@ -31,6 +33,17 @@ def np2tmp(array, temp_file_name=None, tmpdir=None):
     return temp_file_name
 
 
+def save_binary_predictions(results, img_metas, pred_dir):
+    """Save binary predictions as directly viewable 0/255 TIFF images."""
+    mmcv.mkdir_or_exist(pred_dir)
+    for result, img_meta in zip(results, img_metas):
+        rel_path = Path(img_meta['ori_filename']).with_suffix('.tif')
+        out_path = Path(pred_dir) / rel_path
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        binary = (np.asarray(result) > 0).astype(np.uint8) * 255
+        Image.fromarray(binary).save(out_path, format='TIFF')
+
+
 def single_gpu_test(model,
                     data_loader,
                     show=False,
@@ -39,7 +52,8 @@ def single_gpu_test(model,
                     opacity=0.5,
                     pre_eval=False,
                     format_only=False,
-                    format_args={}):
+                    format_args={},
+                    pred_dir=None):
     """Test with single GPU by progressive mode.
 
     Args:
@@ -61,6 +75,8 @@ def single_gpu_test(model,
             Mutually exclusive with pre_eval and efficient_test.
             Default: False.
         format_args (dict): The args for format_results. Default: {}.
+        pred_dir (str, optional): If specified, save every binary prediction
+            as a 0/255 TIFF image in this directory. Default: None.
     Returns:
         list: list of evaluation pre-results or list of save file names.
     """
@@ -89,6 +105,10 @@ def single_gpu_test(model,
     for batch_indices, data in zip(loader_indices, data_loader):
         with torch.no_grad():
             result = model(return_loss=False, **data)
+
+        if pred_dir:
+            save_binary_predictions(
+                result, data['img_metas'][0].data[0], pred_dir)
 
         if show or out_dir:
             img_tensor = data['img'][0]
@@ -144,7 +164,8 @@ def multi_gpu_test(model,
                    efficient_test=False,
                    pre_eval=False,
                    format_only=False,
-                   format_args={}):
+                   format_args={},
+                   pred_dir=None):
     """Test model with multiple gpus by progressive mode.
 
     This method tests model with multiple gpus and collects the results
@@ -171,6 +192,8 @@ def multi_gpu_test(model,
             Mutually exclusive with pre_eval and efficient_test.
             Default: False.
         format_args (dict): The args for format_results. Default: {}.
+        pred_dir (str, optional): If specified, save every binary prediction
+            as a 0/255 TIFF image in this directory. Default: None.
 
     Returns:
         list: list of evaluation pre-results or list of save file names.
@@ -206,6 +229,10 @@ def multi_gpu_test(model,
     for batch_indices, data in zip(loader_indices, data_loader):
         with torch.no_grad():
             result = model(return_loss=False, rescale=True, **data)
+
+        if pred_dir:
+            save_binary_predictions(
+                result, data['img_metas'][0].data[0], pred_dir)
 
         if efficient_test:
             result = [np2tmp(_, tmpdir='.efficient_test') for _ in result]

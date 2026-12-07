@@ -37,12 +37,15 @@ class ValidationPreview:
     def __call__(self, runner, by_epoch):
         if by_epoch:
             step = runner.epoch + 1
-            folder = f'epoch_{step:04d}'
         else:
             step = runner.iter + 1
-            folder = f'iter_{step:06d}'
-        out_dir = Path(runner.work_dir) / 'val_vis' / folder
-        out_dir.mkdir(parents=True, exist_ok=True)
+
+        writers = [
+            hook.writer for hook in runner.hooks
+            if isinstance(hook, TensorboardLoggerHook)
+        ]
+        if not writers:
+            return
 
         model = runner.model
         if isinstance(model, MMDistributedDataParallel):
@@ -50,10 +53,6 @@ class ValidationPreview:
             model = MMDataParallel(model.module,
                                    device_ids=[torch.cuda.current_device()])
         predictions = single_gpu_test(model, self.loader)
-        writers = [
-            hook.writer for hook in runner.hooks
-            if isinstance(hook, TensorboardLoggerHook)
-        ]
         palette = np.asarray(self.dataset.PALETTE, dtype=np.uint8)
         for name, index, prediction in zip(self.names, self.indices, predictions):
             filename = self.dataset.img_infos[index]['filename']
@@ -61,13 +60,13 @@ class ValidationPreview:
                 original = image.convert('RGB')
             gt = self.dataset.get_gt_seg_map_by_idx(index)
             panel = _make_panel(original, gt, prediction, palette)
-            panel.save(out_dir / f'{name}.png')
             for writer in writers:
                 writer.add_image(f'val/preview/{name}', np.asarray(panel), step,
                                  dataformats='HWC')
         for writer in writers:
             writer.flush()
-        runner.logger.info('Saved validation previews to %s', out_dir)
+        runner.logger.info('Logged validation previews to TensorBoard at step %d',
+                           step)
 
 
 def _make_panel(original, gt, prediction, palette):
@@ -76,15 +75,17 @@ def _make_panel(original, gt, prediction, palette):
     gt_color[valid] = palette[gt[valid]]
     gt_image = Image.fromarray(gt_color)
     pred_image = Image.fromarray(palette[prediction])
-    overlay = Image.composite(
-        Image.blend(original, pred_image, 0.5), original,
-        Image.fromarray(prediction != 0))
+    overlay = original.copy()
+    green = Image.new('RGB', original.size, (0, 255, 0))
+    mask = Image.fromarray((prediction != 0).astype(np.uint8) * 255)
+    overlay.paste(green, mask=mask)
 
     width, height = original.size
     header = 24
     panel = Image.new('RGB', (4 * width, height + header), (24, 24, 24))
     draw = ImageDraw.Draw(panel)
-    titles = ('Image', 'Ground truth', 'Prediction', 'Prediction overlay')
+    titles = ('Image', 'Ground truth', 'Prediction',
+              'Prediction on image (green)')
     for i, (title, image) in enumerate(
             zip(titles, (original, gt_image, pred_image, overlay))):
         panel.paste(image, (i * width, header))
